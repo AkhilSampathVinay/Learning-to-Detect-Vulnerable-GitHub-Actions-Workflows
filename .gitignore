@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+data/workflows/
+data/zizmor_raw/
+*.pt
+*.bin
+.env
+token.txt
