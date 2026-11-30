@@ -224,3 +224,4 @@ data/zizmor_raw/
 *.bin
 .env
 token.txt
+data/manual_sample_key.csv
