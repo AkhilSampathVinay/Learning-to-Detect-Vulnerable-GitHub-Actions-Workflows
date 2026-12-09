@@ -1,0 +1,9 @@
+label,model,val_f1_vs_weak,setting
+script_injection,random_forest,0.738,max_depth=16
+script_injection,tfidf_logreg,0.618,C=10
+unsafe_trigger,random_forest,0.917,max_depth=8
+unsafe_trigger,tfidf_logreg,0.863,C=10
+unpinned_action,random_forest,0.988,max_depth=8
+unpinned_action,tfidf_logreg,0.758,C=3
+excess_permissions,random_forest,0.989,max_depth=None
+excess_permissions,tfidf_logreg,0.815,C=10
