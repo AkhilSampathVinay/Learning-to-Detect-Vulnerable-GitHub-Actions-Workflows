@@ -1,0 +1,47 @@
+46 human-verified vulnerable files selected
+
+Recall on truly vulnerable files (share still detected). 'original' = unmodified baseline.
+
+--- excess_permissions ---
+                n_files  zizmor_rules  random_forest  tfidf_logreg  zizmor_failed
+mutation                                                                         
+original             25          0.96           0.96          0.76           0.00
+strip_comments       17          1.00           1.00          0.88           0.00
+pad_comments         25          0.96           0.96          0.76           0.00
+rename_steps         25          0.96           0.96          0.72           0.00
+quote_uses           25          0.96           0.96          0.76           0.00
+reformat_yaml        25          0.84           0.96          0.76           0.12
+reorder_keys         25          0.84           0.96          0.76           0.12
+
+--- unpinned_action ---
+                n_files  zizmor_rules  random_forest  tfidf_logreg  zizmor_failed
+mutation                                                                         
+original             25          0.96           0.96          0.80           0.04
+strip_comments       14          0.93           1.00          0.86           0.07
+pad_comments         25          0.96           0.96          0.80           0.04
+rename_steps         25          0.96           0.96          0.80           0.04
+quote_uses           25          0.96           0.96          0.80           0.04
+reformat_yaml        25          0.96           0.96          0.80           0.04
+reorder_keys         25          0.96           0.96          0.80           0.04
+
+--- unsafe_trigger ---
+                n_files  zizmor_rules  random_forest  tfidf_logreg  zizmor_failed
+mutation                                                                         
+original              1           1.0            0.0           0.0            0.0
+strip_comments        1           1.0            0.0           0.0            0.0
+pad_comments          1           1.0            0.0           0.0            0.0
+rename_steps          1           1.0            0.0           0.0            0.0
+quote_uses            1           1.0            0.0           0.0            0.0
+reformat_yaml         1           1.0            0.0           0.0            0.0
+reorder_keys          1           1.0            0.0           0.0            0.0
+
+zizmor could not parse 13 mutated files (counted as misses):
+mutation
+original          1
+pad_comments      1
+quote_uses        1
+reformat_yaml     4
+rename_steps      1
+reorder_keys      4
+strip_comments    1
+15 mutations rejected because they changed the parsed workflow (see results/mutation_skipped.csv)
