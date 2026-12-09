@@ -5,7 +5,7 @@ script_injection,tfidf_logreg,0,n/a,n/a,n/a
 unsafe_trigger,zizmor_rules,1,n/a,n/a,n/a
 unsafe_trigger,random_forest,1,n/a,n/a,n/a
 unsafe_trigger,tfidf_logreg,1,n/a,n/a,n/a
-unpinned_action,zizmor_rules,25,1.00 [1.00-1.00],1.00 [1.00-1.00],1.00 [1.00-1.00]
+unpinned_action,zizmor_rules,25,0.29 [0.20-0.39],0.96 [0.86-1.00],0.44 [0.33-0.56]
 unpinned_action,random_forest,25,1.00 [1.00-1.00],0.96 [0.86-1.00],0.98 [0.93-1.00]
 unpinned_action,tfidf_logreg,25,0.61 [0.44-0.76],0.80 [0.63-0.95],0.69 [0.55-0.81]
 excess_permissions,zizmor_rules,25,0.96 [0.86-1.00],0.96 [0.86-1.00],0.96 [0.88-1.00]

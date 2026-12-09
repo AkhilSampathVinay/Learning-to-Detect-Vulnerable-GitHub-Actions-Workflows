@@ -14,6 +14,13 @@ WF = "data/workflows"
 TYPES = ["script_injection", "unsafe_trigger", "unpinned_action", "excess_permissions"]
 test = pd.read_csv("data/manual_labels.csv")
 weak = pd.read_csv("data/labels.csv").set_index("file")
+# Prefer a FRESH zizmor run (scripts/13_zizmor_fresh_test.py): the weak labels in data/labels.csv may come from cached,
+# older zizmor results, so they are not a fair "zizmor" baseline on the test set.
+if os.path.exists("results/zizmor_fresh_test.csv"):
+    weak = pd.read_csv("results/zizmor_fresh_test.csv").set_index("file")
+    print("Using fresh zizmor results from results/zizmor_fresh_test.csv")
+else:
+    print("WARNING: using cached weak labels for zizmor; run scripts/13_zizmor_fresh_test.py for a fair comparison")
 texts = [read_text(os.path.join(WF, f)) for f in test["file"]]
 X = pd.DataFrame([features(t) for t in texts])[feature_names()]
 T = [normalise(t) for t in texts]
