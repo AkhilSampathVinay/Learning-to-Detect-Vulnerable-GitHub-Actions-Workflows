@@ -1,0 +1,5 @@
+label,model,positives,precision,recall,f1
+script_injection,codebert,0,n/a,n/a,n/a
+unsafe_trigger,codebert,1,n/a,n/a,n/a
+unpinned_action,codebert,25,0.47 [0.31-0.63],0.68 [0.50-0.87],0.56 [0.39-0.69]
+excess_permissions,codebert,25,0.67 [0.48-0.82],0.80 [0.62-0.95],0.73 [0.56-0.85]
