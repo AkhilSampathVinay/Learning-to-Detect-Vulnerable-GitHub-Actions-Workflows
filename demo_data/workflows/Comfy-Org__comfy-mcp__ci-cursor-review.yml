@@ -1,0 +1,52 @@
+name: CI - Cursor Review
+
+# Thin caller for the shared reusable cursor-review workflow in
+# Comfy-Org/github-workflows — the review logic (panel matrix, judge
+# consolidation, prompts, extract/post/notify scripts) lives there as the
+# single source of truth. This repo carries only its own diff excludes.
+#
+# Triggered by adding the `cursor-review` label to a PR (apply `skip-cursor-review`
+# to opt a PR out). Requires two repo secrets to actually post a review:
+# CURSOR_API_KEY (required) and SLACK_BOT_TOKEN (optional — start/complete DMs
+# are skipped if absent). Without CURSOR_API_KEY the run degrades to a job
+# summary instead of a posted review.
+
+on:
+  pull_request:
+    types: [labeled, unlabeled]
+
+# Cancel an earlier in-flight review for the same PR when the label is removed
+# or re-applied. Scoping by label name means removing an unrelated label does
+# not kill a running cursor review.
+concurrency:
+  group: cursor-review-pr-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  cursor-review:
+    # Scope the GITHUB_TOKEN to this job; the reusable workflow further
+    # restricts per-job — only its consolidate job uses pull-requests: write
+    # to post the review.
+    permissions:
+      contents: read
+      pull-requests: write
+    # SHA-pinned. Bump this SHA to pick up upstream changes; keep workflows_ref
+    # matching so prompts/scripts load from the same commit. The
+    # bump-cursor-review-callers workflow updates this automatically.
+    uses: Comfy-Org/github-workflows/.github/workflows/cursor-review.yml@e7d7bcfbeeb1b9c4dcb003ddc95cdcefa3ac41df # github-workflows main (e7d7bcf)
+    with:
+      workflows_ref: e7d7bcfbeeb1b9c4dcb003ddc95cdcefa3ac41df
+      # Lockfiles, venvs, caches, and egg-info carry no review signal and would
+      # only eat into the diff size cap. LICENSE/NOTICE are legal source-of-truth
+      # files, so they stay in scope for future licensing-change review.
+      diff_excludes: >-
+        :!**/uv.lock
+        :!**/*.lock
+        :!**/.venv/**
+        :!**/__pycache__/**
+        :!**/*.egg-info/**
+        :!**/dist/**
+        :!**/.claude/**
+    secrets:
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+      SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

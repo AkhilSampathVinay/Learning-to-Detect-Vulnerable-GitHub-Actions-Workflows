@@ -1,0 +1,85 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+---
+name: "GitHub Actions Security Analysis"
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    branches: [main]
+  pull_request:
+    # No `branches:` filter: it matches the PR's *base* branch, so a stacked
+    # PR (based on the branch of the PR below it) never ran zizmor and sat on
+    # the required `zizmor` check forever.
+    # `ready_for_review` is not in the default set (opened / synchronize /
+    # reopened). It is here so that marking a draft ready starts the checks —
+    # which is what makes the draft PR from `bump-dev-version.yml` usable, since
+    # GitHub raises no events for anything `GITHUB_TOKEN` opens.
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zizmor:
+    name: "zizmor"
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      # zizmor runs from the root uv workspace's `dev` group rather than
+      # through `zizmorcore/zizmor-action`. The action's `action.sh` runs
+      # the tool with `docker pull` + `docker run` and aborts with
+      # "Cannot run this action without Docker"; `ubuntu-slim` jobs are
+      # themselves containers with no Docker daemon, so the job failed
+      # before zizmor was ever invoked. Installing the CLI from PyPI also
+      # puts its version under the root lockfile and the
+      # `[tool.uv] exclude-newer` cooldown, same as prek.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          enable-cache: true
+        # A distinct cache slot per job. `setup-uv` derives its key from the
+        # runner, arch and Python version only, so every job that enables the
+        # cache computes the *same* key and they race when they run
+        # concurrently — "Unable to reserve cache with key …, another job may be
+        # creating this cache", and the loser saves nothing. `cache-suffix`
+        # splits them, which also keeps each slot scoped to the dependency set
+        # that job actually installs.
+          cache-suffix: "zizmor"
+      - name: "Install zizmor"
+        # `--no-install-workspace` — zizmor is a leaf tool that imports
+        # nothing from this repo, so building the workspace's ~34 member
+        # packages to run it would be pure cost on a 1-vCPU runner.
+        run: uv sync --group dev --no-install-workspace
+      - name: "Run zizmor"
+        # `--persona regular` matches the action's default (and its
+        # `advanced-security: false`): report findings on the console and
+        # exit non-zero, with no SARIF upload to code scanning.
+        # GH_TOKEN enables the audits that need the REST API (the
+        # `actions: read` permission above); without it zizmor skips them
+        # with a warning instead of failing.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run zizmor --config .zizmor.yml --persona regular .

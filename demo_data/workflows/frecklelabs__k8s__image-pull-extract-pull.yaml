@@ -1,0 +1,262 @@
+---
+name: Image Pull Extract
+
+on:
+  workflow_call:
+    inputs:
+      cluster:
+        required: true
+        type: string
+      runner:
+        description: "The runner to perform the image pull on"
+        default: "ubuntu-latest"
+        required: true
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.number || github.ref }}-${{ inputs.cluster }}
+  cancel-in-progress: true
+
+jobs:
+  extract:
+    name: Image Pull - Extract Images
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        branch: ["default", "pull"]
+      fail-fast: false
+    outputs:
+      default: ${{ steps.extract.outputs.default }}
+      pull: ${{ steps.extract.outputs.pull }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.branch == 'default' && github.event.repository.default_branch || '' }}
+
+      # Use the workflow revision's helper on both comparison legs. The base
+      # checkout may predate the helper; it remains the manifest input.
+      - name: Checkout CI Tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .image-pull-tools
+          sparse-checkout: scripts
+
+      # flate, not flux-local: the latter is deprecated and sunsetted, and it
+      # broke here anyway — it followed the infra-private GitRepository it
+      # cannot fetch, resolved that Kustomization's path against THIS checkout,
+      # and collapsed every Namespace onto flux-system.
+      # Output is the same flat JSON array of image refs, so the diff below is
+      # unchanged.
+      #
+      # base: "" is load-bearing. The action defaults base to the repo's
+      # default branch, which puts flate in changed-only mode — wrong twice
+      # over here. This job wants the FULL image list from each side so the
+      # diff job below can compute `pull - default`, and on the `pull` leg
+      # actions/checkout lands a shallow detached PR ref where neither `main`
+      # nor `origin/main` exists, so flate hard-errors resolving the base.
+      # Empty base restores `get`'s default full-tree behavior.
+      - name: Setup flate
+        uses: home-operations/flate/action@2e5aa3f729477baa631486ce9b92a5df197286c2 # main
+        with:
+          base: ""
+          version: "0.6.5"
+
+      # --allow-missing-secrets: the janet/hedgehog OCIRepositories authenticate
+      # with the `ghcr-pull` dockerconfigjson, materialized by a
+      # ClusterExternalSecret (namespace-label gated) rather than an in-repo
+      # ExternalSecret. flate's producer-aware auto-skip only recognizes
+      # ExternalSecret/SealedSecret with a static target name, so without this
+      # it fails loud on `secret janet/ghcr-pull not found`. Trade-off: the flag
+      # is blanket, so a genuinely mistyped source secretRef is skipped rather
+      # than caught here; cert and proxy secretRefs still fail loud. Images
+      # inside those private bundles are consequently not pre-pulled — they are
+      # owned by the app repos, not this one.
+      #
+      # --force-generic-provider: the infra-private GitRepository authenticates
+      # with `provider: github` (the freckle-flux App, Secret `github-app`),
+      # which flate otherwise rejects outright as "not implemented", failing
+      # the whole render. With this flag it takes the generic SecretRef path;
+      # `github-app` comes from an ExternalSecret that isn't materialized
+      # offline, so --allow-missing-secrets soft-skips the private source,
+      # exactly as it did for the old SSH deploy key. Needs flate >= 0.6.3.
+      #
+      # The exit-code handling below is deliberate. flate exits non-zero both
+      # for genuine render failures AND when Kustomizations are merely "blocked
+      # by failed/missing dependencies". Nearly every KS here substitutes from
+      # the `k8s-cluster-info` ConfigMap, which exists in-repo only in
+      # `default` — Reflector replicates it to every namespace at runtime.
+      # flate models a non-optional substituteFrom ConfigMap as a hard
+      # dependency and has no Reflector awareness, so those KSs always block
+      # offline. Making them `optional: true` would silence this, but it would
+      # also downgrade a live-cluster guard: a genuinely absent ConfigMap would
+      # then render with unsubstituted vars instead of failing loudly. We keep
+      # the production semantics and instead gate on the failure count only.
+      #
+      # Consequence, stated plainly: images reachable only through a blocked
+      # Kustomization are NOT enumerated, so they are not pre-pulled. The
+      # render gate keeps its full value; the pre-pull is best-effort. The
+      # summary below reports the shortfall rather than hiding it.
+      # External-source ./ paths must not expose the other cluster during
+      # discovery. The generated root package contains this cluster's entry
+      # resources; application rendering and source authentication stay intact.
+      - name: Scope Discovery Root
+        env:
+          CLUSTER: ${{ inputs.cluster }}
+        run: python3 .image-pull-tools/scripts/prepare-image-pull-root.py "${CLUSTER}"
+
+      - name: Gather Images
+        run: |
+          # Fetching schemas and charts can fail transiently. Retry the complete
+          # render so cached downloads can be reused, replacing partial output.
+          # Persistent render errors still fail the check after bounded backoff.
+          for attempt in 1 2 3; do
+            rc=0
+            # --api-versions declares APIs the real clusters serve but an offline
+            # render cannot discover. Charts that gate on API availability fail
+            # closed otherwise: the GPU Operator refuses to render a GPUCluster CR
+            # with "no resource.k8s.io DeviceClass API is served" unless told
+            # DRA exists. Both clusters run Kubernetes 1.37 and use DRA in anger
+            # (nvidia and intel GPU drivers), so asserting it here matches reality
+            # rather than papering over a gap.
+            flate get images \
+              --path kubernetes/clusters/${{ inputs.cluster }}/flux \
+              --allow-missing-secrets \
+              --force-generic-provider \
+              --api-versions resource.k8s.io/v1/DeviceClass \
+              --output json \
+              --no-progress > images.json 2> flate.err || rc=$?
+
+            cat flate.err
+
+            if [ "${rc}" -ne 0 ]; then
+              failures=$(grep -oE 'reconcile completed with [0-9]+ failure' flate.err \
+                | grep -oE '[0-9]+' | head -1 || true)
+              if [ -z "${failures}" ] || [ "${failures}" -ne 0 ]; then
+                if [ "${attempt}" -eq 3 ]; then
+                  echo "::error::flate reported render failures after 3 attempts for ${{ inputs.cluster }}"
+                  exit 1
+                fi
+                delay=$((10 * (2 * attempt - 1)))
+                echo "::warning::Render attempt ${attempt} failed; retrying in ${delay}s"
+                sleep "${delay}"
+                continue
+              fi
+              blocked=$(grep -oE '\(\+[0-9]+ blocked' flate.err | grep -oE '[0-9]+' | head -1 || true)
+              note="${blocked:-an unknown number of} Kustomizations blocked on runtime-only"
+              note="${note} dependencies (Reflector-replicated k8s-cluster-info);"
+              note="${note} their images are not pre-pulled"
+              echo "::warning::${{ inputs.cluster }} (${{ matrix.branch }}): 0 render failures, ${note}"
+              echo "> ⚠️ ${note}" >> $GITHUB_STEP_SUMMARY
+            fi
+
+            # Downstream jobs jq over this — a truncated/invalid file must not
+            # silently become an empty diff.
+            jq -e -s 'length == 1 and (.[0] | type == "array")' images.json > /dev/null
+            break
+          done
+
+      - name: Extract Images
+        id: extract
+        run: |
+          echo "${{ matrix.branch }}=$(jq --compact-output '.' images.json)" >> $GITHUB_OUTPUT
+
+          echo '## Branch ${{ matrix.branch }} images' >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          jq '.' images.json >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+  diff:
+    if: ${{ needs.extract.outputs.default != needs.extract.outputs.pull }}
+    needs: extract
+    name: Image Pull - Diff Images
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.diff.outputs.images }}
+    steps:
+      - name: Diff Images
+        id: diff
+        run: |
+          images=$(jq --compact-output --null-input \
+              --argjson f1 '${{ needs.extract.outputs.default }}' \
+              --argjson f2 '${{ needs.extract.outputs.pull }}' \
+              '$f2 - $f1' \
+          )
+          echo "images=${images}" >> $GITHUB_OUTPUT
+
+          echo '## New images to Pull' >> $GITHUB_STEP_SUMMARY
+          echo '```json' >> $GITHUB_STEP_SUMMARY
+          echo $images | jq >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+  pull:
+    if: ${{ needs.diff.outputs.images != '[]' }}
+    needs: diff
+    name: Image Pull - Pull Images
+    runs-on: ${{ inputs.runner }}
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.diff.outputs.images) }}
+      max-parallel: 4
+      fail-fast: false
+    steps:
+      # TODO: reenable once all new images are built that can be verified
+      # - name: Attest
+      #   env:
+      #     GITHUB_TOKEN: ${{ github.token }}
+      #   run: |
+      #     case "${{ matrix.image }}" in
+      #       *home-operations*)
+      #         gh attestation verify --owner home-operations oci://${{ matrix.image }} ;;
+      #     esac
+
+      - name: Checkout CI Tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: .image-pull-tools
+          sparse-checkout: scripts
+
+      - name: Install talosctl
+        run: curl -fsSL https://talos.dev/install | sh
+
+      # Talos pulls the variant for the target node's platform, and NODE is the
+      # runner's own (amd64) node. The vLLM images (~10 GB) only run on the
+      # arm64 DGX Sparks, so pulling them here put a useless amd64 copy on a cn
+      # node and left the Sparks with nothing for spegel to share: every Spark
+      # in a group then pulled from upstream at once. Seed one Ready arm64 node
+      # instead; spegel spreads it from there. Everything else is small enough
+      # that the runner-node pull is fine. Clusters with no arm64 node fall
+      # back to the runner's node.
+      - name: Pull Image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          target="${NODE}"
+          if [[ "${IMAGE}" == *vllm* ]]; then
+            sa=/var/run/secrets/kubernetes.io/serviceaccount
+            arm=$(curl -fsS --cacert "${sa}/ca.crt" -H "Authorization: Bearer $(cat "${sa}/token")" \
+              "https://kubernetes.default.svc/api/v1/nodes?labelSelector=kubernetes.io/arch%3Darm64" \
+              | yq -p json '[.items[] | select(.status.conditions[] | select(.type == "Ready" and .status == "True"))
+                  | .status.addresses[] | select(.type == "InternalIP") | .address] | .[0] // ""')
+            [[ -n "${arm}" ]] && target="${arm}"
+          fi
+          # Talos pulls anonymously (registry auth would be a machine-config
+          # change), so private frecklelabs packages go through kubelet on
+          # the same node with the cluster's existing ghcr-pull Secret. The
+          # helper fails closed; nothing is skipped.
+          case "${IMAGE}" in
+            ghcr.io/frecklelabs/*)
+              ./.image-pull-tools/scripts/pull-private-image.sh "${IMAGE}" "${target}"
+              ;;
+            ghcr.io/freckleapps/*)
+              # The org was renamed and GHCR does not redirect, so these
+              # refs 404 (or would resolve to whoever claims the old name).
+              echo "::error::${IMAGE} uses the old freckleapps org; GHCR does not redirect renamed orgs, use ghcr.io/frecklelabs/"
+              exit 1
+              ;;
+            *)
+              echo "Pulling ${IMAGE} on ${target}"
+              talosctl --nodes "${target}" image pull "${IMAGE}"
+              ;;
+          esac

@@ -1,0 +1,161 @@
+name: Statoscope
+
+# PR-only: compares the PR build against statoscope/reference.json, which is
+# regenerated locally by `make newversion` on each release. The bot must not
+# push to main.
+on:
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  statoscope:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: '.nvmrc'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci --legacy-peer-deps
+
+    - name: Build with Statoscope
+      run: make build es=es2021 uglify=true fat=true statoscope=true
+
+    # Compare against the committed reference
+    - name: Generate size report
+      id: sizes
+      run: |
+        if [ ! -f statoscope/reference.json ]; then
+          echo "has_reference=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "has_reference=true" >> "$GITHUB_OUTPUT"
+
+        REF=$(npx @statoscope/cli query \
+          --input statoscope/reference.json \
+          --query '$[0].compilations.pick().assets.({name, size: info.size})')
+
+        NEXT=$(npx @statoscope/cli query \
+          --input statoscope/reference.next.json \
+          --query '$[0].compilations.pick().assets.({name, size: info.size})')
+
+        node -e "
+        const ref = JSON.parse(process.argv[1]);
+        const next = JSON.parse(process.argv[2]);
+        const fmt = (b) => (b / 1024).toFixed(2) + ' KB';
+        const fmtDiff = (d) => {
+          if (d === 0) return '—';
+          const kb = (d / 1024).toFixed(2);
+          return (d > 0 ? '+' : '') + kb + ' KB';
+        };
+        let table = '| Asset | Reference | Current | Diff |\n|---|--:|--:|--:|\n';
+        let totalRef = 0, totalNext = 0;
+        for (const n of next) {
+          const r = ref.find(x => x.name === n.name);
+          const rSize = r ? r.size : 0;
+          const diff = n.size - rSize;
+          totalRef += rSize;
+          totalNext += n.size;
+          const icon = diff > 0 ? '🔺' : diff < 0 ? '🟢' : '';
+          table += '| ' + n.name + ' | ' + fmt(rSize) + ' | ' + fmt(n.size) + ' | ' + icon + ' ' + fmtDiff(diff) + ' |\n';
+        }
+        const totalDiff = totalNext - totalRef;
+        const icon = totalDiff > 0 ? '🔺' : totalDiff < 0 ? '🟢' : '';
+        table += '| **Total** | **' + fmt(totalRef) + '** | **' + fmt(totalNext) + '** | ' + icon + ' **' + fmtDiff(totalDiff) + '** |\n';
+        const fs = require('fs');
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, 'table<<SIZES_EOF\n' + table + 'SIZES_EOF\n');
+        " "$REF" "$NEXT"
+
+    - name: Validate rules
+      if: steps.sizes.outputs.has_reference == 'true'
+      id: validate
+      run: |
+        set +e
+        OUTPUT=$(npx @statoscope/cli validate \
+          --input statoscope/reference.next.json \
+          --reference statoscope/reference.json 2>&1)
+        EXIT_CODE=$?
+        echo "$OUTPUT"
+        {
+          echo "result<<STATOSCOPE_EOF"
+          echo "$OUTPUT"
+          echo "STATOSCOPE_EOF"
+        } >> "$GITHUB_OUTPUT"
+        echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+    - name: Generate diff report
+      if: steps.sizes.outputs.has_reference == 'true'
+      run: |
+        npx @statoscope/cli generate \
+          --input statoscope/reference.next.json \
+          --reference statoscope/reference.json \
+          --output build/statoscope-diff.html
+
+    - name: Job summary
+      if: steps.sizes.outputs.has_reference == 'true'
+      run: |
+        {
+          echo "## 📊 Bundle Size"
+          echo
+          echo "${{ steps.sizes.outputs.table }}"
+          echo
+          echo '```'
+          echo "${{ steps.validate.outputs.result }}"
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload diff report
+      if: steps.sizes.outputs.has_reference == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: statoscope-diff
+        path: build/statoscope-diff.html
+        retention-days: 30
+
+    # A pull_request run from a fork gets a read-only token whatever the
+    # `permissions:` block says, so commenting is best-effort. The size budget
+    # is enforced by the `Enforce size budget` step below instead.
+    - name: Comment PR
+      if: steps.sizes.outputs.has_reference == 'true'
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+      with:
+        header: statoscope
+        message: |
+          ## 📊 Bundle Size
+
+          ${{ steps.sizes.outputs.table }}
+
+          <details>
+          <summary>Validation details</summary>
+
+          ```
+          ${{ steps.validate.outputs.result }}
+          ```
+
+          </details>
+
+          ${{ steps.validate.outputs.exit_code == '0' && '✅ All checks passed' || '⚠️ Some checks failed' }} · [Full diff report →](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) (see Artifacts)
+
+    - name: Comment PR (no reference)
+      if: steps.sizes.outputs.has_reference != 'true'
+      continue-on-error: true
+      uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+      with:
+        header: statoscope
+        message: |
+          ## 📊 Bundle Size
+
+          No reference stats in `main` yet. Comparison will be available after first merge.
+
+    - name: Enforce size budget
+      if: steps.sizes.outputs.has_reference == 'true' && steps.validate.outputs.exit_code != '0'
+      run: |
+        echo "::error::Statoscope rules failed"
+        echo "${{ steps.validate.outputs.result }}"
+        exit 1

@@ -1,0 +1,45 @@
+name: release-please
+
+# Drives SemVer releases from conventional-commit history (PR titles, since we
+# squash-merge). Opens/maintains a "release PR" that bumps hawk/pyproject.toml,
+# hawk/CHANGELOG.md, every uv.lock, and the middleman/relay/viewer component
+# versions in lockstep; merging it tags vX.Y.Z and cuts the GitHub release.
+# Commits anywhere in the repo count: the package is the repo root.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release-please:
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      # App token (not the default GITHUB_TOKEN) so the release PR it opens still
+      # triggers CI checks, and so the release it cuts emits a `release: published`
+      # event that reaches publish-pypi.yml and release-announce.yml. hawk-release is
+      # installed on this repo alone, and its key lives in the `release` environment,
+      # which only jobs on main can read.
+      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        id: app-token
+        with:
+          client-id: ${{ vars.HAWK_RELEASE_APP_ID }}
+          private-key: ${{ secrets.HAWK_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+
+      # The uv.lock bumps ride along in this commit, via the `extra-files` glob in
+      # release-please-config.json. Keep them here: release-please commits through
+      # the GitHub API, so GitHub signs them, while a relock pushed from the runner
+      # is unsigned (a GitHub App has no signing key) and the "Require Signed
+      # Commits" ruleset then blocks merging the release PR. That glob's JSONPath
+      # filters on `@.name.value`, not `@.name` — release-please's TOML parser wraps
+      # every scalar as `{start, end, value}`, so the obvious filter silently
+      # matches nothing.
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
