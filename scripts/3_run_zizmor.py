@@ -1,6 +1,6 @@
 """Step 3: run zizmor on every kept file and build weak labels.
 Needs:  pip install zizmor pandas
-Usage:  python 3_run_zizmor.py
+Usage:  python3 scripts/3_run_zizmor.py
 Output: data/zizmor_raw/*.json (raw results) and data/labels.csv (the weak labels)
 """
 import os, json, subprocess, pandas as pd

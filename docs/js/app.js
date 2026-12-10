@@ -126,7 +126,8 @@
   function renderRobust() {
     var r = state.results, body = $("#robBody"), tools = presentTools(r).filter(function (t) { return r.mutation.some(function (m) { return m[t.key] != null; }); });
     if (!r.mutation.length) { body.innerHTML = '<div class="empty">No mutation results were found when the site data was built.</div>'; return; }
-    var labels = TYPES.filter(function (t) { return r.mutation.some(function (m) { return m.label === t; }); }), html = "";
+    var present = TYPES.filter(function (t) { return r.mutation.some(function (m) { return m.label === t; }); });
+    var labels = present.filter(function (t) { return r.meta.positives[t] >= MIN_POS; }), skipped = present.filter(function (t) { return r.meta.positives[t] < MIN_POS; }), html = "";
     labels.forEach(function (t) {
       var rows = r.mutation.filter(function (m) { return m.label === t; }), ns = rows.map(function (m) { return m.n_files; });
       var n0 = Math.min.apply(null, ns), n1 = Math.max.apply(null, ns);
@@ -138,7 +139,7 @@
         tools.forEach(function (x) {
           var v = m[x.key];
           if (v == null) { html += '<td class="na" data-tip="' + esc(x.name + ": no result for this edit") + '">–</td>'; return; }
-          var failed = x.key === "zizmor_rules" && m.zizmor_failed ? m.zizmor_failed : 0, p = Math.round(v * 100);
+          var failed = x.key === "zizmor_rules" && m.zizmor_failed ? Math.round(m.zizmor_failed * m.n_files) : 0, p = Math.round(v * 100);
           var tt = x.name + " · " + e[1].replace(/`/g, "") + "\n" + Math.round(v * m.n_files) + " of " + m.n_files + " files still flagged (" + f2(v) + ")" + (failed ? "\nzizmor aborted on " + failed + " file(s); counted as misses" : "");
           html += '<td data-tip="' + esc(tt) + '" ' + (v > 0.62 ? 'class="hi" ' : "") + 'style="background:color-mix(in srgb, var(--ramp-1) ' + p + '%, var(--ramp-0))">' + f2(v) + (failed ? "<sup>!</sup>" : "") + "</td>";
         });
@@ -146,7 +147,7 @@
       });
       html += "</tbody></table></div>";
     });
-    body.innerHTML = html + '<div class="panel" style="grid-column:1/-1"><div class="scale"><span>0 flagged</span><i></i><span>all flagged</span><span style="margin-left:1rem"><b style="color:var(--bad)">!</b> zizmor aborted on some files here; those count as misses</span></div><p class="cap">CodeBERT reads only the first 512 tokens, so padding a file with comments can push the risky lines out of view. The model may then flag everything, which this miss-only table cannot show.</p></div>';
+    body.innerHTML = html + '<div class="panel" style="grid-column:1/-1"><div class="scale"><span>0 flagged</span><i></i><span>all flagged</span><span style="margin-left:1rem"><b style="color:var(--bad)">!</b> zizmor aborted on some files here; those count as misses</span></div><p class="cap">CodeBERT reads only the first 512 tokens, so padding a file with comments can push the risky lines out of view. The model may then flag everything, which this miss-only table cannot show.</p>' + (skipped.length ? '<p class="cap">Not shown: ' + skipped.map(function (t) { return NICE[t] + " (" + r.meta.positives[t] + " confirmed " + (r.meta.positives[t] === 1 ? "file" : "files") + ")"; }).join(", ") + ". A single file cannot show robustness.</p>" : "") + "</div>";
   }
 
   // ---------------------------------------------------------------- explorer
@@ -221,7 +222,7 @@
     return state.modelsP;
   }
   function vclass(n) { return n >= 2 ? ["red", "⚠ Both models flag this"] : n === 1 ? ["amber", "~ The two models disagree"] : ["green", "✓ Neither model flags this"]; }
-  function trust(t) { var p = state.results ? state.results.meta.positives[t] : null; if (p == null) return ""; return p >= MIN_POS ? "Checked against " + p + " confirmed cases in the test set" : "Not verified: only " + p + " confirmed " + (p === 1 ? "case" : "cases") + " in the test set"; }
+  function trust(t) { var p = state.results ? state.results.meta.positives[t] : null; if (p == null) return ""; return p >= MIN_POS ? "Checked against " + p + " confirmed cases in the test set" : (p === 0 ? "Not verified: no confirmed cases in the test set" : "Not verified: only " + p + " confirmed " + (p === 1 ? "case" : "cases") + " in the test set"); }
   function bar(label, v, varName) {
     return '<span>' + label + '</span><span class="track"><span class="fill" style="width:' + Math.round(v * 100) + "%;background:var(" + varName + ')"></span><span class="mid"></span></span><span class="val">' + f2(v) + "</span>";
   }
@@ -291,7 +292,7 @@
     if (small.length) li.push("<b>Two weaknesses are too rare to score.</b> " + small.map(function (t) { return NICE[t] + " has " + p[t] + " confirmed " + (p[t] === 1 ? "case" : "cases"); }).join(" and ") + " among " + m.n_test + " files, so the models' verdicts on them are unverified.");
     li.push("<b>Our unpinned-action rule is narrower than zizmor's.</b> We count a third-party action not pinned to a commit SHA. zizmor also flags first-party actions pinned to a tag such as <code>actions/checkout@v4</code>" + (m.official_only ? " (" + m.official_only + " test files only use those)" : "") + ". That definition gap, not an error, lowers zizmor's precision on this weakness.");
     li.push("<b>zizmor version and failures.</b> Scores use " + esc(m.zizmor_version || "an unrecorded zizmor version") + (m.n_zizmor_failed ? "; it aborted on " + m.n_zizmor_failed + " test file" + (m.n_zizmor_failed > 1 ? "s" : "") : "") + ". On rewritten files it sometimes aborts as well, and those files count as misses.");
-    li.push("<b>The test set is not a random sample.</b> It was sampled to contain enough risky files, so the rates here do not estimate how common these weaknesses are on GitHub.");
+    li.push("<b>The test set is built around zizmor's findings.</b> It holds 15 files zizmor flagged for each weakness, 90 unflagged files and 50 with other findings, one per repository. The rates here do not estimate how common these weaknesses are on GitHub, and zizmor's misses can only appear in the unflagged and borderline groups.");
     li.push("<b>Limited coverage.</b> Files come from public Python, JavaScript and TypeScript repositories, collected through the GitHub API.");
     li.push("<b>CodeBERT sees 512 tokens.</b> Longer workflows are cut off, so it never reads the end of a long file.");
     $("#limitsList").innerHTML = li.map(function (x) { return "<li>" + x + "</li>"; }).join("");

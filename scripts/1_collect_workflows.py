@@ -1,6 +1,6 @@
 """Step 1: collect public GitHub Actions workflow files through the GitHub API.
 Usage:  export GITHUB_TOKEN=your_token      (Windows PowerShell: $env:GITHUB_TOKEN="your_token")
-        python 1_collect_workflows.py --max-repos 1500
+        python3 scripts/1_collect_workflows.py --max-repos 1500
 Safe to stop and re-run: finished repos are skipped.
 """
 import os, sys, time, csv, argparse, requests

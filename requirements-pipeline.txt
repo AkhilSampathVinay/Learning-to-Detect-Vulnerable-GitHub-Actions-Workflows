@@ -1,0 +1,4 @@
+# Everything needed to rerun the full pipeline (steps 1 to 14).
+-r requirements.txt
+requests        # step 1: GitHub API
+datasketch      # steps 2 and 8: near-duplicate removal

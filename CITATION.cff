@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Beyond Rules: Learning to Detect Vulnerable GitHub Actions Workflows"
+type: software
+authors:
+  - family-names: "Chegondi"
+    given-names: "Akhil Sampath Vinay"
+  - family-names: "Gongalla"
+    given-names: "Trisha Reddy"
+repository-code: "https://github.com/AkhilSampathVinay/Learning-to-Detect-Vulnerable-GitHub-Actions-Workflows"
+url: "https://akhilsampathvinay.github.io/Learning-to-Detect-Vulnerable-GitHub-Actions-Workflows/"
+license: MIT
+date-released: "2026-12-10"

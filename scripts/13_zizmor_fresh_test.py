@@ -4,7 +4,7 @@ Why: step 3 reuses cached zizmor results, which may come from an older zizmor ve
 report must come from one known version, so we run it again here and record the version.
 
 Usage:  python3 scripts/13_zizmor_fresh_test.py
-Output: results/zizmor_fresh_test.csv (per-file findings), prints TP/FP/FN/TN per label
+Output: results/zizmor_fresh_test.csv (per-file findings), results/zizmor_version.txt, prints TP/FP/FN/TN per label
 """
 import os, json, subprocess, pandas as pd
 
@@ -21,6 +21,7 @@ for f in test["file"]:
     rows.append({"file": f, "scan_failed": int(not ok), **{t: int(r in idents) for t, r in TYPES.items()}})
 z = pd.DataFrame(rows); os.makedirs("results", exist_ok=True)
 z.to_csv("results/zizmor_fresh_test.csv", index=False)
+open("results/zizmor_version.txt", "w").write(ver + "\n")
 print(f"{ver}; scan failures: {int(z['scan_failed'].sum())} ({', '.join(z[z.scan_failed==1]['file']) or 'none'})")
 print(f"{'type':20s} TP  FP  FN  TN  precision recall   (scan failures count as 'not flagged')")
 for t in TYPES:

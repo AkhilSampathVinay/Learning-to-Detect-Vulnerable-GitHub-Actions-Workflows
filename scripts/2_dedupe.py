@@ -1,6 +1,6 @@
 """Step 2: remove exact and near-duplicate workflow files.
 Needs:  pip install datasketch pandas
-Usage:  python 2_dedupe.py
+Usage:  python3 scripts/2_dedupe.py
 Output: data/dedup_index.csv  (kept files, with a duplicate-group id)
 """
 import os, re, hashlib, pandas as pd

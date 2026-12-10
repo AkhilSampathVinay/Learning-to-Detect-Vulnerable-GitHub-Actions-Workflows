@@ -119,8 +119,8 @@ table.data tr.grp td { background: var(--code-bg); font-weight: 600; }
 .grid th.rowh { text-align: left; color: var(--ink); white-space: nowrap; padding-right: .6rem; }
 .grid td { text-align: center; padding: .5rem .2rem; border-radius: 4px; font-family: var(--mono); font-size: .84rem; position: relative; cursor: default; }
 .grid td.na { background: var(--code-bg); color: var(--muted); }
-.grid td sup { font: 600 .68rem var(--sans); color: var(--bad); margin-left: 1px; }
-.grid td.dark sup { color: #ffd2cf; }
+.grid td sup { font: 700 .82rem var(--sans); color: var(--bad); margin-left: 2px; }
+.grid td.hi sup { color: #ffd2cf; }
 .scale { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--muted); margin: .7rem 0 0; }
 .scale i { width: 120px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, var(--ramp-0), var(--ramp-1)); display: inline-block; }
 

@@ -1,6 +1,8 @@
+# Demo app, website data export and evaluation. Tested on Python 3.13.
 streamlit>=1.50
-scikit-learn
-joblib
-pandas
-pyyaml
-zizmor
+scikit-learn==1.9.1   # the saved models in models/ were trained with this version
+joblib>=1.5
+numpy
+pandas>=2.2
+pyyaml>=6
+zizmor>=1.32          # the Streamlit app runs it live

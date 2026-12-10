@@ -232,3 +232,6 @@ models/
 data/mutated/
 .DS_Store
 **/.DS_Store
+
+# symlinked test files
+data/workflows
