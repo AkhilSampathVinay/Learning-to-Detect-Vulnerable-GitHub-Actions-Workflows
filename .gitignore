@@ -225,3 +225,10 @@ data/zizmor_raw/
 .env
 token.txt
 data/manual_sample_key.csv
+colab_bundle.zip
+manual_review.zip
+workflows.zip
+models/
+data/mutated/
+.DS_Store
+**/.DS_Store
