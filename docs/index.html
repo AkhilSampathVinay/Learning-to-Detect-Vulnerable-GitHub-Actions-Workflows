@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beyond Rules: Learning to Detect Vulnerable GitHub Actions Workflows</title>
+<meta name="description" content="Random Forest, TF-IDF and CodeBERT compared with the rule-based scanner zizmor on 200 hand-checked GitHub Actions workflows, with a live checker that runs in your browser.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="bar"><div class="wrap">
+  <a class="brand" href="#top">Beyond Rules</a>
+  <nav aria-label="Sections">
+    <a href="#results">Results</a><a href="#robustness">Robustness</a><a href="#files">Test files</a><a href="#try">Try it</a><a href="#limits">Limits</a>
+    <a href="https://github.com/AkhilSampathVinay/Learning-to-Detect-Vulnerable-GitHub-Actions-Workflows">Code</a>
+  </nav>
+</div></div>
+
+<main id="main">
+<header class="hero" id="top"><div class="wrap">
+  <div>
+    <h1>Beyond rules: learning to detect vulnerable GitHub Actions workflows</h1>
+    <p class="lede">A workflow file can hand an attacker your secrets through one unpinned action or one pasted pull-request title. Scanners like <strong>zizmor</strong> catch these with hand-written rules. We trained three models on the scanner's own findings and checked all of them against <strong>200 workflows reviewed by people</strong>, then rewrote those files without changing their meaning to see which tools break.</p>
+    <p><a class="btn" href="#try">Check a workflow in your browser</a> <a class="btn ghost" href="#results">See the results</a></p>
+    <p class="meta">Chegondi Akhil Sampath Vinay and Gongalla Trisha Reddy &middot; Machine learning final project</p>
+  </div>
+  <figure class="review" style="margin:0" aria-label="Annotated example of a risky workflow">
+    <header><span>.github/workflows/label.yml</span><span>made-up example</span></header>
+    <pre><code>
+<span class="ln"><span>1</span><span>name: label-prs</span></span>
+<span class="ln flag"><span>2</span><span>on: pull_request_target</span></span><span class="ln flag"><span></span><span class="note"><b>Unsafe trigger.</b> Runs with write access and secrets, even for forks.</span></span>
+<span class="ln"><span>3</span><span>jobs:</span></span>
+<span class="ln"><span>4</span><span>  label:</span></span>
+<span class="ln"><span>5</span><span>    runs-on: ubuntu-latest</span></span>
+<span class="ln flag"><span>6</span><span>    # no permissions: block</span></span><span class="ln flag"><span></span><span class="note"><b>Excess permissions.</b> The token gets the repository default.</span></span>
+<span class="ln"><span>7</span><span>    steps:</span></span>
+<span class="ln"><span>8</span><span>      - uses: actions/checkout@v4</span></span>
+<span class="ln"><span>9</span><span>        with:</span></span>
+<span class="ln"><span>10</span><span>          ref: ${{ github.event.pull_request.head.sha }}</span></span>
+<span class="ln flag"><span>11</span><span>      - uses: some-org/label-action@v2</span></span><span class="ln flag"><span></span><span class="note"><b>Unpinned action.</b> A tag can be moved; a commit SHA cannot.</span></span>
+<span class="ln flag"><span>12</span><span>      - run: echo "${{ github.event.pull_request.title }}"</span></span><span class="ln flag"><span></span><span class="note"><b>Script injection.</b> The title is pasted into a shell command.</span></span>
+</code></pre>
+    <footer>Illustration only. It is not one of the files in the dataset.</footer>
+  </figure>
+</div></header>
+
+<section class="block" id="method"><div class="wrap">
+  <h2>How the study works</h2>
+  <div class="intro"><p>Four weaknesses, one question: can a learned model find them as well as a rule-based scanner, and does it hold up when the file is reformatted?</p></div>
+  <ol class="steps">
+    <li><b>Collect</b>Public workflows from GitHub repositories (Python, JavaScript and TypeScript projects), with near-duplicates removed.</li>
+    <li><b>Weak labels</b>zizmor scans every file. Its findings become noisy training labels.</li>
+    <li><b>Train</b>Random Forest on structural features, TF-IDF with logistic regression on the text, CodeBERT fine-tuned.</li>
+    <li><b>Test</b>200 files from separate repositories, labeled by reviewers using a written rule set.</li>
+    <li><b>Mutate</b>Six edits that keep the meaning (comments, step names, indentation, key order) and re-score.</li>
+  </ol>
+</div></section>
+
+<section class="block" id="results"><div class="wrap">
+  <h2>Results on the 200 reviewed files</h2>
+  <div class="intro">
+    <p>Scores compare each tool with the reviewers' labels. The whiskers are 95% bootstrap intervals, so a long whisker means the estimate rests on few examples. A weakness with fewer than five confirmed cases is not scored at all, because any number would be noise.</p>
+  </div>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Metric"><button data-metric="f1" aria-pressed="true">F1</button><button data-metric="precision" aria-pressed="false">Precision</button><button data-metric="recall" aria-pressed="false">Recall</button></div>
+    <button class="chip" id="toggleTable" aria-pressed="false">Show as table</button>
+    <div class="legend" id="legend" aria-label="Tools"></div>
+  </div>
+  <div id="resultsBody"><p class="loading">Loading results&hellip;</p></div>
+</div></section>
+
+<section class="block" id="robustness"><div class="wrap">
+  <h2>What happens when the file is rewritten</h2>
+  <div class="intro">
+    <p>Each cell is the share of known-vulnerable files a tool still flags after one edit that leaves the workflow's meaning unchanged. A change that follows a rewrite is a weakness of the tool, because the file did not get any safer.</p>
+    <p>This test counts misses only. It cannot show a tool that flags everything, so read it next to the precision numbers above.</p>
+  </div>
+  <div class="legend" id="legend2" style="margin:0 0 .8rem"></div>
+  <div class="charts" id="robBody"><p class="loading">Loading results&hellip;</p></div>
+</div></section>
+
+<section class="block" id="files"><div class="wrap">
+  <h2>Browse the 200 test files</h2>
+  <div class="intro"><p>Pick a file to see the reviewers' labels beside every tool's verdict. Use the filters to jump to files where the tools disagree.</p></div>
+  <div class="explorer">
+    <div class="list">
+      <div class="tools">
+        <input type="search" id="q" placeholder="Search repository or file name" aria-label="Search test files">
+        <div class="chips" id="chips" role="group" aria-label="Filters"></div>
+      </div>
+      <ul class="items" id="items"></ul>
+      <div class="count" id="count"></div>
+    </div>
+    <div class="detail" id="detail"><div class="empty">Choose a file on the left.</div></div>
+  </div>
+</div></section>
+
+<section class="block" id="try"><div class="wrap">
+  <h2>Check a workflow yourself</h2>
+  <div class="intro">
+    <p>Paste or upload a workflow and the Random Forest and TF-IDF models score it right here. Nothing is uploaded: the models and the YAML parser run in your browser. zizmor and CodeBERT cannot run in a browser, so their verdicts appear only for the 200 test files above.</p>
+  </div>
+  <div class="live">
+    <div>
+      <textarea id="yaml" spellcheck="false" aria-label="Workflow YAML" placeholder="Paste a GitHub Actions workflow here&#10;&#10;name: ci&#10;on: pull_request_target&#10;jobs:&#10;  build:&#10;    runs-on: ubuntu-latest&#10;    steps:&#10;      - uses: actions/checkout@v4"></textarea>
+      <div class="row">
+        <button class="btn" id="check">Check workflow</button>
+        <button class="btn ghost" id="upload" type="button">Upload .yml file</button>
+        <input type="file" id="file" accept=".yml,.yaml,.txt,text/yaml,text/plain" hidden>
+        <select id="exSel" aria-label="Load a test file"><option value="">Load a test file&hellip;</option></select>
+      </div>
+      <p class="msg" id="liveMsg" role="status"></p>
+    </div>
+    <div id="liveOut"><div class="empty">Results appear here. Try the example list on the left to see a file the tools disagree about.</div></div>
+  </div>
+</div></section>
+
+<section class="block" id="limits"><div class="wrap">
+  <h2>What these numbers do not show</h2>
+  <div class="intro"><p>The comparison is fair only inside these limits.</p></div>
+  <ul class="limits" id="limitsList"></ul>
+</div></section>
+</main>
+
+<footer class="site"><div class="wrap">
+  <span>Chegondi Akhil Sampath Vinay &middot; Gongalla Trisha Reddy</span>
+  <span><a href="https://github.com/AkhilSampathVinay/Learning-to-Detect-Vulnerable-GitHub-Actions-Workflows">Source code and data on GitHub</a> &middot; <span id="gen"></span></span>
+</div></footer>
+<div id="tip" role="tooltip"></div>
+
+<script src="vendor/js-yaml.min.js"></script>
+<script src="js/wf.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
